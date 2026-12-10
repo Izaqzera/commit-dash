@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>Commit Dash — o jogo dos seus commits</title>
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+
+      :root{
+        --bg:#f6f8fa; --surface:#ffffff; --surface-2:#eaeef2; --border:#d0d7de;
+        --text:#1f2328; --muted:#59636e; --green:#1f883d; --green-bright:#3fb950;
+        --green-soft:#dafbe1; --danger:#cf222e; --stage:#0d1117;
+        --l0:#ebedf0; --l1:#9be9a8; --l2:#40c463; --l3:#30a14e; --l4:#216e39;
+        --shadow:0 12px 32px rgba(31,35,40,.12);
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#0d1117; --surface:#161b22; --surface-2:#21262d; --border:#30363d;
+          --text:#e6edf3; --muted:#8b949e; --green:#3fb950; --green-bright:#3fb950;
+          --green-soft:#0f2c1c; --danger:#f85149; --stage:#010409;
+          --l0:#161b22; --l1:#0e4429; --l2:#006d32; --l3:#26a641; --l4:#39d353;
+          --shadow:0 12px 32px rgba(0,0,0,.45);
+        }
+      }
+      *{ box-sizing:border-box; }
+      html{ -webkit-text-size-adjust:100%; }
+      body{
+        margin:0; background:var(--bg); color:var(--text);
+        font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+        line-height:1.5;
+      }
+      .mono{ font-family:ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+      .wrap{ max-width:1060px; margin:0 auto; padding:20px 16px 40px; }
+
+      /* ---------- Cabeçalho ---------- */
+      header{ display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:14px; margin-bottom:16px; }
+      h1{ margin:0; font-size:clamp(1.9rem, 5vw, 2.9rem); line-height:1.05; letter-spacing:-.02em; font-weight:800; }
+      h1 .dash-word{ color:var(--green); }
+      .subtitle{ margin:8px 0 0; color:var(--muted); font-size:1rem; max-width:56ch; }
+      .subtitle strong{ color:var(--text); }
+      .profile-chip{
+        display:flex; align-items:center; gap:10px; background:var(--surface);
+        border:1px solid var(--border); border-radius:999px; padding:6px 14px 6px 6px;
+        text-decoration:none; color:var(--text); min-height:44px;
+      }
+      .profile-chip:hover{ border-color:var(--green); }
+      .avatar{
+        width:32px; height:32px; border-radius:50%; flex:none;
+        background:var(--green); color:#fff; display:grid; place-items:center;
+        font-weight:800; font-size:.95rem;
+      }
+      .profile-chip .who{ line-height:1.2; }
+      .profile-chip .who b{ display:block; font-size:.9rem; }
+      .profile-chip .who span{ font-size:.78rem; color:var(--muted); }
+
+      /* ---------- Palco do jogo ---------- */
+      .stage-card{
+        background:var(--surface); border:1px solid var(--border); border-radius:16px;
+        box-shadow:var(--shadow); overflow:hidden;
+      }
+      .hud{
+        display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px;
+        padding:12px 16px; border-bottom:1px solid var(--border);
+      }
+      .hud .stat{ display:flex; align-items:baseline; gap:6px; }
+      .hud .stat .k{ font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600; }
+      .hud .stat .v{ font-size:1.05rem; font-weight:700; }
+      .hud .spacer{ flex:1; }
+      .commit-pill{
+        display:inline-flex; align-items:center; gap:7px; background:var(--green-soft);
+        color:var(--green); border-radius:999px; padding:5px 12px; font-weight:700; font-size:.9rem;
+      }
+      .commit-pill .sq{ width:11px; height:11px; border-radius:3px; background:var(--green-bright); display:inline-block; }
+
+      .progress-track{ height:8px; background:var(--surface-2); position:relative; }
+      .progress-fill{ height:100%; width:0%; background:linear-gradient(90deg, var(--l2), var(--l4)); transition:width .12s linear; }
+      .progress-pct{
+        position:absolute; right:10px; top:50%; transform:translateY(-50%);
+        font-size:.68rem; font-weight:700; color:var(--muted); mix-blend-mode:normal;
+      }
+
+      .canvas-box{ position:relative; background:var(--stage); }
+      canvas{ display:block; width:100%; height:auto; aspect-ratio: 960 / 430; touch-action:manipulation; cursor:pointer; }
+      .overlay{
+        position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+        text-align:center; padding:20px; background:rgba(1,4,9,.72); color:#e6edf3;
+        opacity:1; transition:opacity .18s ease;
+      }
+      .overlay.hidden{ opacity:0; visibility:hidden; pointer-events:none; }
+      @media (max-width: 600px){
+        .overlay{ padding:10px; }
+        .overlay h2{ font-size:1.25rem; margin-bottom:2px; }
+        .overlay p{ display:none; }
+        .overlay .big-stats{ margin-bottom:10px; gap:16px; }
+        .overlay .big-stats div b{ font-size:1.15rem; }
+        .overlay .btn.primary{ font-size:.95rem; padding:10px 20px; }
+      }
+      .overlay h2{ margin:0 0 6px; font-size:clamp(1.5rem,4.5vw,2.3rem); font-weight:800; letter-spacing:-.01em; }
+      .overlay p{ margin:0 0 18px; color:#a7b3bf; max-width:44ch; font-size:.98rem; }
+      .overlay .big-stats{ display:flex; gap:22px; margin-bottom:20px; flex-wrap:wrap; justify-content:center; }
+      .overlay .big-stats div b{ display:block; font-size:1.6rem; color:#3fb950; }
+      .overlay .big-stats div span{ font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; color:#8b949e; }
+      .btn{
+        appearance:none; border:1px solid var(--border); background:var(--surface-2); color:var(--text);
+        border-radius:10px; padding:10px 18px; font-size:.95rem; font-weight:700; cursor:pointer;
+        display:inline-flex; align-items:center; gap:8px; min-height:44px; font-family:inherit;
+      }
+      .btn:hover{ border-color:var(--green); }
+      .btn:active{ transform:translateY(1px); }
+      .btn.primary{ background:var(--green); border-color:var(--green); color:#fff; }
+      .btn.primary:hover{ filter:brightness(1.08); }
+      .btn svg{ width:17px; height:17px; flex:none; }
+      .overlay .btn.primary{ font-size:1.05rem; padding:12px 26px; }
+
+      .controls{
+        display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+        padding:14px 16px; border-top:1px solid var(--border);
+      }
+      .controls .spacer{ flex:1; }
+      .seg{ display:inline-flex; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+      .seg button{
+        appearance:none; border:0; background:var(--surface); color:var(--muted);
+        padding:9px 14px; font-weight:700; font-size:.88rem; cursor:pointer; min-height:44px; font-family:inherit;
+      }
+      .seg button[aria-pressed="true"]{ background:var(--green); color:#fff; }
+      .hint-line{ width:100%; margin:2px 0 0; font-size:.85rem; color:var(--muted); }
+      kbd{
+        font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:.78rem;
+        background:var(--surface-2); border:1px solid var(--border); border-bottom-width:2px;
+        border-radius:6px; padding:1px 7px; color:var(--text); white-space:nowrap;
+      }
+
+      /* ---------- Mapa de commits ---------- */
+      .grid-2{ display:grid; grid-template-columns:1fr; gap:16px; margin-top:16px; }
+      @media (min-width: 860px){ .grid-2{ grid-template-columns: 1.65fr 1fr; } }
+      .card{
+        background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:18px;
+      }
+      .card h2{ margin:0 0 4px; font-size:1.08rem; font-weight:700; letter-spacing:-.01em; }
+      .card .sub{ margin:0 0 14px; color:var(--muted); font-size:.9rem; }
+      .graph-scroll{ overflow:hidden; }
+      .graph{
+        display:grid; grid-template-rows:repeat(7, 1fr); grid-template-columns:repeat(53, 1fr);
+        grid-auto-flow:column; gap:3px; width:100%;
+      }
+      .graph i{ width:100%; aspect-ratio:1; border-radius:2px; display:block; }
+      .grid-2 > *{ min-width:0; }
+      .graph i[data-l="0"]{ background:var(--l0); } .graph i[data-l="1"]{ background:var(--l1); }
+      .graph i[data-l="2"]{ background:var(--l2); } .graph i[data-l="3"]{ background:var(--l3); }
+      .graph i[data-l="4"]{ background:var(--l4); }
+      .graph i.played{ outline:2px solid var(--green); outline-offset:-1px; }
+      .graph i.today{ outline:2px solid var(--text); outline-offset:0; }
+      .real-stats{ display:flex; flex-wrap:wrap; gap:8px 26px; margin:0 0 14px; }
+      .real-stats div b{ display:block; font-size:1.3rem; line-height:1.15; color:var(--green); }
+      .real-stats div span{ font-size:.72rem; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); font-weight:600; }
+      .legend{ display:flex; align-items:center; gap:4px; margin-top:12px; font-size:.78rem; color:var(--muted); }
+      .legend i{ width:11px; height:11px; border-radius:2.5px; display:inline-block; }
+      .legend i[data-l="0"]{ background:var(--l0); } .legend i[data-l="1"]{ background:var(--l1); }
+      .legend i[data-l="2"]{ background:var(--l2); } .legend i[data-l="3"]{ background:var(--l3); }
+      .legend i[data-l="4"]{ background:var(--l4); }
+
+      .howto{ list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+      .howto li{ display:flex; gap:12px; align-items:flex-start; }
+      .howto .ic{
+        width:38px; height:38px; flex:none; border-radius:10px; background:var(--green-soft);
+        display:grid; place-items:center; color:var(--green);
+      }
+      .howto .ic svg{ width:19px; height:19px; }
+      .howto b{ display:block; font-size:.95rem; }
+      .howto span{ color:var(--muted); font-size:.88rem; }
+
+      .death-flash{ animation:flash .3s ease; }
+      @keyframes flash{ 0%{ filter:brightness(2.2) saturate(.4);} 100%{ filter:none;} }
+      @media (prefers-reduced-motion: reduce){
+        .progress-fill{ transition:none; }
+        .overlay{ transition:none; }
+        .death-flash{ animation:none; }
+      }
+
+      footer{
+        margin-top:22px; display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center;
+        color:var(--muted); font-size:.88rem;
+      }
+      footer a{ color:var(--green); font-weight:600; text-decoration:none; padding:6px 2px; display:inline-block; }
+      footer a:hover{ text-decoration:underline; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <header>
+        <div>
+          <h1>Commit <span class="dash-word">Dash</span></h1>
+          <p class="subtitle">Um Geometry Dash gerado do <strong>gráfico real de contribuições do Izaqzera</strong> no GitHub. O ano teve 2 contribuições, as duas hoje, então a fase é um mar de espinhos de dias sem commit até o único quadradinho verde: o dia de hoje. Começa tranquilo, acelera depois de um minuto, e tem trampolins e plataformas de commits pelo caminho.</p>
+        </div>
+        <a class="profile-chip" href="https://github.com/Izaqzera" target="_blank" rel="noopener">
+          <span class="avatar" aria-hidden="true">I</span>
+          <span class="who"><b>Izaqzera</b><span>github.com/Izaqzera</span></span>
+        </a>
+      </header>
+
+      <section class="stage-card" aria-label="Jogo Commit Dash">
+        <div class="hud">
+          <div class="stat"><span class="k">Tentativa</span><span class="v mono" id="hudAttempt">1</span></div>
+          <div class="stat"><span class="k">Melhor</span><span class="v mono" id="hudBest">0%</span></div>
+          <div class="stat"><span class="k">Tempo</span><span class="v mono" id="hudTime">0:00</span></div>
+          <div class="stat"><span class="k">Velocidade</span><span class="v mono" id="hudSpeed">1.0×</span></div>
+          <div class="spacer"></div>
+          <span class="commit-pill"><span class="sq" aria-hidden="true"></span><span id="hudCommits">0 commits</span></span>
+        </div>
+
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progressFill"></div>
+          <span class="progress-pct mono" id="progressPct">0%</span>
+        </div>
+
+        <div class="canvas-box" id="canvasBox">
+          <canvas id="game" width="960" height="430" aria-label="Área do jogo. Toque, clique ou aperte espaço para pular."></canvas>
+
+          <div class="overlay" id="overlayStart">
+            <h2>Pronto para o push?</h2>
+            <p>O cubo corre pelo gráfico real: 52 semanas de dias sem commit, cheias de espinhos, até o único dia verde, hoje, com as 2 contribuições do ano. Começa de boa e vai acelerando aos poucos: depois de um minuto, segura que vem rápido. Desvie dos espinhos, voe nos trampolins, pouse nas plataformas de commits e cruze a bandeira do merge.</p>
+            <button class="btn primary" id="btnStart" type="button">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+              Jogar
+            </button>
+          </div>
+
+          <!-- As telas de morte e de vitória são criadas pelo script só quando acontecem. -->
+        </div>
+
+        <div class="controls">
+          <button class="btn primary" id="btnPlayPause" type="button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+            <span>Jogar</span>
+          </button>
+          <button class="btn" id="btnReset" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+            Reiniciar
+          </button>
+          <button class="btn" id="btnSound" type="button" aria-pressed="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path class="snd-waves" d="M15.5 8.5a5 5 0 0 1 0 7"/><path class="snd-waves" d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>
+            <span>Som ligado</span>
+          </button>
+          <div class="spacer"></div>
+          <div class="seg" role="group" aria-label="Velocidade">
+            <button type="button" id="spdNormal" aria-pressed="true">Normal</button>
+            <button type="button" id="spdInsano" aria-pressed="false">Insano</button>
+          </div>
+          <p class="hint-line"><kbd>Espaço</kbd> <kbd>↑</kbd> clique ou toque para pular &nbsp;·&nbsp; <kbd>P</kbd> pausa &nbsp;·&nbsp; trampolim verde te lança bem alto, por cima dos espinhos &nbsp;·&nbsp; a velocidade sobe sozinha depois de 1 minuto.</p>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card" aria-label="Mapa da fase">
+          <h2>O mapa da fase: seu gráfico real</h2>
+          <p class="sub">Dados públicos de github.com/Izaqzera, coletados em 10/12/2026. Cada semana deste gráfico virou um trecho da fase: semana vazia, trecho de espinhos. O quadradinho verde no fim, com contorno, é o dia de hoje e virou a torre da chegada.</p>
+          <div class="real-stats">
+            <div><b class="mono">2</b><span>contribuições no ano</span></div>
+            <div><b class="mono">1</b><span>dia ativo</span></div>
+            <div><b class="mono">368</b><span>dias sem commit</span></div>
+          </div>
+          <div class="graph-scroll"><div class="graph" id="graph" aria-hidden="true"></div></div>
+          <div class="legend">Menos <i data-l="0"></i><i data-l="1"></i><i data-l="2"></i><i data-l="3"></i><i data-l="4"></i> Mais commits</div>
+        </section>
+
+        <section class="card" aria-label="Como jogar">
+          <h2>Como joga</h2>
+          <p class="sub">Quatro coisas e você fecha a fase.</p>
+          <ul class="howto">
+            <li>
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
+              <div><b>Pule na hora certa</b><span>Um toque, um pulo. O cubo não para nunca, igual dia de deploy.</span></div>
+            </li>
+            <li>
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 22 20H2z"/></svg></span>
+              <div><b>Desvie dos espinhos</b><span>São os dias sem commit do gráfico real, 368 deles. Encostou, o commit é rejeitado e a tentativa recomeça.</span></div>
+            </li>
+            <li>
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M12 16V6"/><path d="m7 10 5-5 5 5"/></svg></span>
+              <div><b>Voe nos trampolins, pouse nas plataformas</b><span>O trampolim verde no chão lança o cubo bem alto, por cima dos espinhos. As plataformas são fileiras de quadradinhos de commit flutuando: dá para pousar em cima e seguir por elas.</span></div>
+            </li>
+            <li>
+              <span class="ic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg></span>
+              <div><b>Colete e chegue no dia verde</b><span>Os quadradinhos brilhantes sobre os espinhos valem commit coletado. No fim, a torre verde é o dia de hoje: pouse nela e cruze a bandeira.</span></div>
+            </li>
+          </ul>
+        </section>
+      </div>
+
+      <footer>
+        <span>Feito com o gráfico real de contribuições de</span>
+        <a href="https://github.com/Izaqzera" target="_blank" rel="noopener">github.com/Izaqzera</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://syntrixsystems.com.br" target="_blank" rel="noopener">Syntrix Systems</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://www.instagram.com/tomberfilms" target="_blank" rel="noopener">Tomber Films</a>
+      </footer>
+
+    </div>
+
+    <script>
+    (function(){
+      "use strict";
+
+      /* ============ Dados reais do GitHub ============ */
+      // Gráfico real de contribuições de github.com/Izaqzera, coletado em 10/12/2026
+      // direto da página pública de contribuições: 371 dias (53 semanas x 7),
+      // de dom. 07/12/2025 a sáb. 12/12/2026, em ordem cronológica.
+      // Cada caractere é o nível do dia (0 a 4). Resultado honesto: 368 dias no
+      // nível 0 e um único dia no nível 4, hoje (10/12/2026), com 2 contribuições.
+      var REAL = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400";
+      var REAL_START = Date.UTC(2025, 11, 7); // 07/12/2025
+      var TODAY_IDX = 368;                     // 10/12/2026
+      function hash(n){ var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+      function intensityAt(index){
+        return (index >= 0 && index < REAL.length) ? parseInt(REAL.charAt(index), 10) : 0;
+      }
+      function dateLabel(index){
+        var d = new Date(REAL_START + index * 86400000);
+        return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+      }
+
+      /* ============ Mapa (gráfico de contribuições) ============ */
+      var graphEl = document.getElementById('graph');
+      var cells = [];
+      for (var gi = 0; gi < REAL.length; gi++){
+        var cell = document.createElement('i');
+        cell.setAttribute('data-l', intensityAt(gi));
+        if (gi === TODAY_IDX){
+          cell.classList.add('today');
+          cell.title = dateLabel(gi) + ' — 2 contribuições (hoje)';
+        } else if (gi > TODAY_IDX){
+          cell.title = dateLabel(gi) + ' — ainda não chegou';
+        } else {
+          cell.title = dateLabel(gi) + ' — nenhuma contribuição';
+        }
+        graphEl.appendChild(cell);
+        cells.push(cell);
+      }
+
+      /* ============ Áudio (WebAudio, sem arquivos) ============ */
+      var audioCtx = null, soundOn = true;
+      function beep(freq, dur, type, vol, slideTo){
+        if (!soundOn) return;
+        try{
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = type || 'square'; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+          if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + dur);
+          g.gain.setValueAtTime(vol || 0.05, audioCtx.currentTime);
+          g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(); o.stop(audioCtx.currentTime + dur);
+        }catch(e){}
+      }
+
+      /* ============ Construção da fase ============ */
+      // Um trecho por semana do gráfico real: semana sem nenhuma contribuição
+      // vira trecho de espinhos (o padrão do trecho varia pela semana); a semana
+      // atual, que tem o dia verde de hoje, vira a torre da chegada.
+      var LEVEL_LENGTH = 0;
+      var obstacles = []; // {type:'spike'|'block'|'orb', x, w, h, lift, taken}
+      (function buildLevel(){
+        var x = 620;
+        // Aquecimento: começo tranquilo, um obstáculo de cada vez, com respiro
+        obstacles.push({ type:'orb', x: x + 40, w: 20, h: 20, lift: 55, taken: false });
+        x += 320;
+        obstacles.push({ type:'spike', x: x, w: 30, h: 34 });
+        x += 350;
+        obstacles.push({ type:'orb', x: x + 30, w: 20, h: 20, lift: 105, taken: false });
+        obstacles.push({ type:'spike', x: x + 150, w: 30, h: 34 });
+        x += 380;
+        // primeiro trampolim: voa por cima do espinho duplo
+        obstacles.push({ type:'pad', x: x, w: 30, h: 12 });
+        obstacles.push({ type:'spike', x: x + 175, w: 30, h: 34 });
+        obstacles.push({ type:'spike', x: x + 205, w: 30, h: 34 });
+        x += 500;
+        // primeira plataforma de quadradinhos, com commit em cima
+        obstacles.push({ type:'platform', x: x, w: 150, lift: 96, l: 2 });
+        obstacles.push({ type:'orb', x: x + 62, w: 20, h: 20, lift: 150, taken: false });
+        x += 460;
+        obstacles.push({ type:'spike', x: x, w: 30, h: 34 });
+        x += 340;
+        // Fase principal: um trecho por semana do gráfico real
+        for (var w = 0; w < 52; w++){
+          var roll = hash(w * 131 + 7);
+          if (roll < 0.30){
+            obstacles.push({ type:'spike', x: x, w: 30, h: 34 });
+            x += 305 + hash(w * 3) * 70;
+          } else if (roll < 0.52){
+            obstacles.push({ type:'spike', x: x, w: 30, h: 34 });
+            obstacles.push({ type:'spike', x: x + 30, w: 30, h: 34 });
+            x += 395 + hash(w * 5) * 60;
+          } else if (roll < 0.70){
+            obstacles.push({ type:'spike', x: x, w: 30, h: 34 });
+            obstacles.push({ type:'orb', x: x + 100, w: 20, h: 20, lift: 120, taken: false });
+            obstacles.push({ type:'spike', x: x + 195, w: 30, h: 34 });
+            x += 445 + hash(w * 7) * 50;
+          } else if (roll < 0.82){
+            obstacles.push({ type:'orb', x: x + 20, w: 20, h: 20, lift: 105, taken: false });
+            obstacles.push({ type:'orb', x: x + 85, w: 20, h: 20, lift: 140, taken: false });
+            obstacles.push({ type:'spike', x: x + 180, w: 30, h: 34 });
+            x += 440 + hash(w * 11) * 50;
+          } else if (roll < 0.91){
+            // trampolim por cima do espinho duplo
+            obstacles.push({ type:'pad', x: x, w: 30, h: 12 });
+            obstacles.push({ type:'spike', x: x + 175, w: 30, h: 34 });
+            obstacles.push({ type:'spike', x: x + 205, w: 30, h: 34 });
+            x += 480 + hash(w * 13) * 40;
+          } else {
+            // plataforma de quadradinhos com commit em cima e espinho depois
+            obstacles.push({ type:'platform', x: x, w: 150, lift: 96, l: 2 });
+            obstacles.push({ type:'orb', x: x + 62, w: 20, h: 20, lift: 150, taken: false });
+            obstacles.push({ type:'spike', x: x + 235, w: 30, h: 34 });
+            x += 500 + hash(w * 17) * 40;
+          }
+        }
+        // Semana atual: orbes de aquecimento e a torre do dia de hoje (nível 4)
+        obstacles.push({ type:'orb', x: x + 30, w: 20, h: 20, lift: 110, taken: false });
+        obstacles.push({ type:'orb', x: x + 100, w: 20, h: 20, lift: 140, taken: false });
+        LEVEL_LENGTH = x + 640;
+        for (var t = 0; t < 4; t++) obstacles.push({ type:'block', x: LEVEL_LENGTH - 330 + t * 62, w: 58, h: 32, l: 4 });
+      })();
+      var totalOrbs = obstacles.filter(function(o){ return o.type === 'orb'; }).length;
+
+      /* ============ Estado do jogo ============ */
+      var canvas = document.getElementById('game');
+      var ctx = canvas.getContext('2d');
+      var W = 960, H = 430, GROUND = 356, TILE = 30;
+      var state = 'menu'; // menu | playing | paused | dead | win
+      var camX = 0, speedBase = 5.2, speed = speedBase;
+      var attempts = 1, best = 0, commits = 0, startTime = 0, elapsed = 0, deathTimer = 0;
+      var particles = [];
+      var player = { x: 110, y: GROUND - 30, size: 30, vy: 0, rot: 0, grounded: true };
+      var GRAV = 0.78, JUMP = -13.6;
+      var raf = null, lastTs = 0;
+
+      var hudAttempt = document.getElementById('hudAttempt');
+      var hudBest = document.getElementById('hudBest');
+      var hudTime = document.getElementById('hudTime');
+      var hudSpeed = document.getElementById('hudSpeed');
+      var hudCommits = document.getElementById('hudCommits');
+      var progressFill = document.getElementById('progressFill');
+      var progressPct = document.getElementById('progressPct');
+      var overlayStart = document.getElementById('overlayStart');
+      var dynOverlay = null;
+      var RETRY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>';
+      var btnPlayPause = document.getElementById('btnPlayPause');
+      var canvasBox = document.getElementById('canvasBox');
+
+      function fmtTime(ms){
+        var s = Math.floor(ms / 1000);
+        return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+      }
+      function pct(){ return Math.max(0, Math.min(100, Math.floor(camX / LEVEL_LENGTH * 100))); }
+
+      function setPlayPauseLabel(){
+        var span = btnPlayPause.querySelector('span');
+        var path = btnPlayPause.querySelector('path');
+        if (state === 'playing'){ span.textContent = 'Pausar'; path.setAttribute('d', 'M7 5h4v14H7zM13 5h4v14h-4z'); }
+        else if (state === 'paused'){ span.textContent = 'Continuar'; path.setAttribute('d', 'M8 5.5v13l11-6.5z'); }
+        else { span.textContent = 'Jogar'; path.setAttribute('d', 'M8 5.5v13l11-6.5z'); }
+      }
+      function clearOverlays(){
+        overlayStart.classList.add('hidden');
+        if (dynOverlay){ dynOverlay.remove(); dynOverlay = null; }
+      }
+      function showStartOverlay(){
+        clearOverlays();
+        overlayStart.classList.remove('hidden');
+      }
+      function makeOverlay(html){
+        clearOverlays();
+        var d = document.createElement('div');
+        d.className = 'overlay';
+        d.innerHTML = html;
+        canvasBox.appendChild(d);
+        dynOverlay = d;
+        return d;
+      }
+
+      function resetRun(countAttempt){
+        camX = 0; commits = 0; elapsed = 0; particles = [];
+        player.y = GROUND - player.size; player.vy = 0; player.rot = 0; player.grounded = true;
+        obstacles.forEach(function(o){ if (o.type === 'orb') o.taken = false; });
+        if (countAttempt){ attempts++; }
+        hudAttempt.textContent = attempts;
+        hudCommits.textContent = '0 commits';
+        hudSpeed.textContent = '1.0×';
+        cells.forEach(function(c){ c.classList.remove('played'); });
+        updateProgress();
+      }
+      function startRun(){
+        resetRun(false);
+        _elapsedHold = 0;
+        state = 'playing';
+        startTime = performance.now();
+        clearOverlays();
+        setPlayPauseLabel();
+        beep(523, 0.08, 'square', 0.04);
+        setTimeout(function(){ beep(784, 0.1, 'square', 0.04); }, 80);
+      }
+      function die(cause){
+        if (state !== 'playing') return;
+        state = 'dead';
+        best = Math.max(best, pct());
+        hudBest.textContent = best + '%';
+        var deadPctVal = pct(), deadCommitsVal = commits;
+        attempts++;
+        hudAttempt.textContent = attempts;
+        // explosão de quadradinhos
+        for (var i = 0; i < 22; i++){
+          particles.push({
+            x: player.x + 15, y: player.y + 15,
+            vx: (hash(i * 7 + camX) - 0.5) * 11, vy: (hash(i * 13 + camX) - 0.8) * 11,
+            life: 34 + hash(i) * 20, l: Math.floor(hash(i * 3) * 5), s: 5 + hash(i * 5) * 8
+          });
+        }
+        canvasBox.classList.remove('death-flash'); void canvasBox.offsetWidth; canvasBox.classList.add('death-flash');
+        beep(220, 0.28, 'sawtooth', 0.06, 55);
+        deathTimer = performance.now();
+        setTimeout(function(){
+          if (state !== 'dead') return;
+          var ov = makeOverlay(
+            '<h2>Commit rejeitado</h2><p>' + cause + '</p>' +
+            '<div class="big-stats">' +
+            '<div><b class="mono">' + deadPctVal + '%</b><span>da fase</span></div>' +
+            '<div><b class="mono">' + deadCommitsVal + '</b><span>commits</span></div>' +
+            '</div>' +
+            '<button class="btn primary" type="button" id="btnRetry">' + RETRY_SVG + 'Tentar de novo</button>'
+          );
+          ov.querySelector('#btnRetry').addEventListener('click', function(){ startRun(); });
+        }, 650);
+        setPlayPauseLabel();
+      }
+      function win(){
+        state = 'win';
+        best = 100; hudBest.textContent = '100%';
+        var ov = makeOverlay(
+          '<h2>Merge concluído!</h2><p>Você atravessou o gráfico inteiro sem quebrar a build. Streak completo, fase fechada.</p>' +
+          '<div class="big-stats">' +
+          '<div><b class="mono">' + fmtTime(elapsed) + '</b><span>tempo</span></div>' +
+          '<div><b class="mono">' + commits + ' / ' + totalOrbs + '</b><span>commits</span></div>' +
+          '<div><b class="mono">' + attempts + '</b><span>tentativas</span></div>' +
+          '</div>' +
+          '<button class="btn primary" type="button" id="btnAgain">' + RETRY_SVG + 'Jogar outra vez</button>'
+        );
+        ov.querySelector('#btnAgain').addEventListener('click', function(){
+          attempts = 1; hudAttempt.textContent = 1; startRun();
+        });
+        setPlayPauseLabel();
+        [523, 659, 784, 1047].forEach(function(f, i){ setTimeout(function(){ beep(f, 0.14, 'square', 0.05); }, i * 110); });
+      }
+      function jump(){
+        if (state === 'menu' || state === 'dead' || state === 'win'){ startRun(); return; }
+        if (state === 'paused'){ togglePause(); return; }
+        if (player.grounded){
+          player.vy = JUMP; player.grounded = false;
+          beep(340, 0.07, 'square', 0.03, 520);
+        }
+      }
+      function togglePause(){
+        if (state === 'playing'){
+          state = 'paused'; _elapsedHold = elapsed;
+          setPlayPauseLabel();
+        } else if (state === 'paused'){
+          state = 'playing'; startTime = performance.now();
+          setPlayPauseLabel();
+        }
+      }
+
+      function updateProgress(){
+        var p = pct();
+        progressFill.style.width = p + '%';
+        progressPct.textContent = p + '%';
+        // marca no gráfico até onde já correu
+        var upto = Math.floor(p / 100 * cells.length);
+        for (var i = 0; i < upto; i++) cells[i].classList.add('played');
+      }
+
+      /* ============ Física e colisão ============ */
+      // Rampa de velocidade pelo tempo de jogo: primeiro minuto tranquilo
+      // (sobe só 15%), depois acelera de verdade, até o dobro da base.
+      function speedFactor(){
+        var t = elapsed / 1000;
+        if (t <= 60) return 1 + (t / 60) * 0.15;
+        return Math.min(2, 1.15 + ((t - 60) / 60) * 0.55);
+      }
+      function step(){
+        elapsed = _elapsedHold + (performance.now() - startTime);
+        speed = speedBase * speedFactor();
+        camX += speed;
+        hudTime.textContent = fmtTime(elapsed);
+        hudSpeed.textContent = speedFactor().toFixed(1) + '×';
+
+        var prevBottom = player.y + player.size;
+        player.vy += GRAV;
+        player.y += player.vy;
+        player.grounded = false;
+
+        var groundTop = GROUND;
+        var px = player.x + camX; // posição no mundo
+
+        // plataformas (blocos): pousar em cima
+        for (var i = 0; i < obstacles.length; i++){
+          var o = obstacles[i];
+          var sx = o.x - camX;
+          if (sx < -90 || sx > W + 90) continue;
+          if (o.type === 'block' || o.type === 'platform'){
+            var top = o.type === 'platform' ? GROUND - o.lift : GROUND - o.h;
+            var overlapX = (player.x + player.size - 4 > sx) && (player.x + 4 < sx + o.w);
+            if (overlapX && prevBottom <= top + 1 && player.y + player.size >= top && player.vy >= 0){
+              groundTop = Math.min(groundTop, top);
+            } else if (o.type === 'block' && overlapX && player.y + player.size > top + 6 && player.y < GROUND){
+              // bateu na lateral do bloco (plataforma é mão única: passa por baixo e pousa por cima)
+              if (player.y + player.size - 6 > top) { die('Você bateu na lateral de um bloco de commits.'); return; }
+            }
+          }
+        }
+        if (player.y + player.size >= groundTop){
+          player.y = groundTop - player.size;
+          player.vy = 0; player.grounded = true;
+          player.rot = Math.round(player.rot / (Math.PI / 2)) * (Math.PI / 2);
+        }
+        if (!player.grounded) player.rot += 0.115;
+
+        // espinhos e orbs
+        for (var j = 0; j < obstacles.length; j++){
+          var ob = obstacles[j];
+          var ox = ob.x - camX;
+          if (ox < -90 || ox > W + 90) continue;
+          if (ob.type === 'spike'){
+            // hitbox menor que o desenho, perdoa a pontinha
+            var inset = 9;
+            if (player.x + player.size - 5 > ox + inset && player.x + 5 < ox + ob.w - inset &&
+                player.y + player.size > GROUND - ob.h + 12){
+              die('Você caiu num dia sem commit. Espinho clássico.');
+              return;
+            }
+          } else if (ob.type === 'pad'){
+            // trampolim: encostou no chão sobre ele, voa bem alto
+            if (player.x + player.size - 4 > ox + 2 && player.x + 4 < ox + ob.w - 2 &&
+                player.y + player.size >= GROUND - 16 && player.vy >= 0){
+              player.vy = -19.5; player.grounded = false;
+              beep(300, 0.16, 'square', 0.05, 900);
+              for (var pk = 0; pk < 5; pk++) particles.push({ x: player.x + 15, y: GROUND - 4, vx: (hash(pk * 3 + camX) - .5) * 4, vy: -2 - hash(pk) * 2, life: 14, l: 3, s: 4 });
+            }
+          } else if (ob.type === 'orb' && !ob.taken){
+            var oy = GROUND - ob.lift;
+            var cx = ox + 10, cy = oy + 10, pcx = player.x + 15, pcy = player.y + 15;
+            var dx = cx - pcx, dy = cy - pcy;
+            if (dx * dx + dy * dy < 34 * 34){
+              ob.taken = true; commits++;
+              hudCommits.textContent = commits + (commits === 1 ? ' commit' : ' commits');
+              beep(880, 0.09, 'sine', 0.06, 1320);
+              for (var k = 0; k < 6; k++) particles.push({ x: pcx, y: pcy, vx: (hash(k * 3 + camX) - .5) * 5, vy: (hash(k * 7) - .5) * 5, life: 16, l: 4, s: 4 });
+            }
+          }
+        }
+
+        // poeira ao correr no chão
+        if (player.grounded && Math.random() < 0.3){
+          particles.push({ x: player.x + 2, y: GROUND - 2, vx: -1.6, vy: -Math.random() * 1.4, life: 14, l: 1, s: 3 });
+        }
+        particles = particles.filter(function(p){ return p.life > 0; });
+        particles.forEach(function(p){ p.x += p.vx; p.y += p.vy; p.vy += 0.35; p.life--; });
+
+        updateProgress();
+        if (camX >= LEVEL_LENGTH) win();
+      }
+      var _elapsedHold = 0;
+
+      /* ============ Desenho ============ */
+      var greens = ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'];
+      function draw(){
+        // céu do palco
+        var grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, '#0d1117'); grad.addColorStop(0.75, '#0b1f16'); grad.addColorStop(1, '#0b1f16');
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+
+        // grade de quadradinhos ao fundo (parallax lento)
+        ctx.save();
+        var off = -(camX * 0.25) % 34;
+        for (var gx = off; gx < W; gx += 34){
+          for (var gy = 18; gy < GROUND - 60; gy += 34){
+            var idx = Math.floor((gx + camX * 0.25) / 34) * 7 + Math.floor(gy / 34);
+            var l = intensityAt(Math.abs(idx));
+            ctx.globalAlpha = 0.10 + l * 0.05;
+            ctx.fillStyle = greens[l];
+            ctx.beginPath(); ctx.roundRect(gx, gy, 26, 26, 5); ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // linha de chegada
+        var fx = LEVEL_LENGTH - camX;
+        if (fx > -60 && fx < W + 60){
+          ctx.fillStyle = '#e6edf3';
+          ctx.fillRect(fx, 60, 4, GROUND - 60);
+          for (var r = 0; r < 5; r++) for (var c = 0; c < 2; c++){
+            ctx.fillStyle = (r + c) % 2 ? '#0d1117' : '#e6edf3';
+            ctx.fillRect(fx + 4 + c * 13, 60 + r * 13, 13, 13);
+          }
+          ctx.fillStyle = '#e6edf3'; ctx.font = '700 13px ui-monospace, monospace';
+          ctx.fillText('MERGE', fx - 8, 48);
+        }
+
+        // chão de quadradinhos: percorre os dias reais do gráfico, em ciclo
+        var startCol = Math.floor(camX / TILE);
+        for (var sx = -TILE; sx < W + TILE; sx += TILE){
+          var col = startCol + Math.round(sx / TILE) + 1;
+          var l0 = intensityAt(Math.abs(col) % REAL.length);
+          ctx.fillStyle = greens[l0 === 0 ? (Math.abs(col) % 9 === 0 ? 1 : 0) : l0];
+          ctx.beginPath(); ctx.roundRect(sx - (camX % TILE), GROUND, TILE - 3, TILE - 3, 4); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,.05)';
+          ctx.fillRect(sx - (camX % TILE), GROUND + TILE, TILE - 3, H - GROUND);
+        }
+        ctx.fillStyle = '#39d353'; ctx.fillRect(0, GROUND - 2, W, 2);
+
+        // obstáculos
+        for (var i = 0; i < obstacles.length; i++){
+          var o = obstacles[i];
+          var ox = o.x - camX;
+          if (ox < -90 || ox > W + 90) continue;
+          if (o.type === 'spike'){
+            ctx.beginPath();
+            ctx.moveTo(ox, GROUND); ctx.lineTo(ox + o.w / 2, GROUND - o.h); ctx.lineTo(ox + o.w, GROUND); ctx.closePath();
+            ctx.fillStyle = '#010409'; ctx.fill();
+            ctx.lineWidth = 2.5; ctx.strokeStyle = '#e6edf3'; ctx.stroke();
+          } else if (o.type === 'block'){
+            var rows = Math.round(o.h / 31);
+            for (var rr = 0; rr < rows; rr++){
+              ctx.fillStyle = greens[Math.min(4, (o.l || 2) + (rr === rows - 1 ? 1 : 0))];
+              ctx.beginPath(); ctx.roundRect(ox, GROUND - (rr + 1) * 31 + 1, o.w, 29, 5); ctx.fill();
+              ctx.strokeStyle = 'rgba(1,4,9,.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+            }
+          } else if (o.type === 'platform'){
+            // fileira de quadradinhos de commit flutuando, com sombrinha no chão
+            var ptop = GROUND - o.lift;
+            ctx.fillStyle = 'rgba(57,211,83,.14)';
+            ctx.fillRect(ox + 6, GROUND - 4, o.w - 12, 4);
+            var segs = Math.max(2, Math.round(o.w / 31));
+            for (var sg = 0; sg < segs; sg++){
+              ctx.fillStyle = greens[2 + (sg % 3 === 2 ? 1 : 0)];
+              ctx.beginPath(); ctx.roundRect(ox + sg * (o.w / segs) + 1, ptop, o.w / segs - 3, 24, 5); ctx.fill();
+              ctx.strokeStyle = 'rgba(1,4,9,.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+            }
+          } else if (o.type === 'pad'){
+            // trampolim verde com seta para cima, pulsando de leve
+            var bounce = 1 + Math.sin(performance.now() / 200 + o.x) * 0.06;
+            ctx.save();
+            ctx.translate(ox + o.w / 2, GROUND);
+            ctx.scale(1, bounce);
+            ctx.shadowColor = '#39d353'; ctx.shadowBlur = 10;
+            ctx.fillStyle = '#39d353';
+            ctx.beginPath(); ctx.roundRect(-o.w / 2, -12, o.w, 12, 4); ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#0d1117';
+            ctx.beginPath();
+            ctx.moveTo(0, -9.5); ctx.lineTo(5.5, -3.5); ctx.lineTo(-5.5, -3.5); ctx.closePath(); ctx.fill();
+            ctx.restore();
+          } else if (o.type === 'orb' && !o.taken){
+            var oy = GROUND - o.lift;
+            var pulse = 1 + Math.sin(performance.now() / 220 + o.x) * 0.12;
+            ctx.save();
+            ctx.translate(ox + 10, oy + 10); ctx.scale(pulse, pulse);
+            ctx.shadowColor = '#39d353'; ctx.shadowBlur = 14;
+            ctx.fillStyle = '#39d353';
+            ctx.beginPath(); ctx.roundRect(-9, -9, 18, 18, 5); ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#0d1117';
+            ctx.beginPath(); ctx.roundRect(-3.5, -3.5, 7, 7, 2); ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // partículas
+        particles.forEach(function(p){
+          ctx.globalAlpha = Math.max(0, p.life / 30);
+          ctx.fillStyle = greens[p.l];
+          ctx.fillRect(p.x, p.y, p.s, p.s);
+        });
+        ctx.globalAlpha = 1;
+
+        // jogador (não desenha explodido)
+        if (state !== 'dead'){
+          ctx.save();
+          ctx.translate(player.x + 15, player.y + 15);
+          ctx.rotate(player.rot);
+          ctx.fillStyle = '#40c463';
+          ctx.beginPath(); ctx.roundRect(-15, -15, 30, 30, 6); ctx.fill();
+          ctx.lineWidth = 2.5; ctx.strokeStyle = '#e6edf3'; ctx.stroke();
+          ctx.fillStyle = '#0d1117';
+          ctx.beginPath(); ctx.roundRect(-8, -8, 16, 16, 3); ctx.fill();
+          ctx.fillStyle = '#39d353';
+          ctx.fillRect(-4.5, -2, 3.4, 3.4); ctx.fillRect(2, -2, 3.4, 3.4);
+          ctx.restore();
+        }
+
+        // vinheta sutil
+        var vg = ctx.createRadialGradient(W/2, H/2, H/1.4, W/2, H/2, W/1.1);
+        vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.28)');
+        ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+      }
+
+      /* ============ Loop ============ */
+      function loop(ts){
+        raf = requestAnimationFrame(loop);
+        var dt = ts - lastTs; lastTs = ts;
+        if (state === 'playing'){
+          // passos fixos para física estável
+          step();
+        } else if (state === 'dead'){
+          particles = particles.filter(function(p){ return p.life > 0; });
+          particles.forEach(function(p){ p.x += p.vx; p.y += p.vy; p.vy += 0.35; p.life--; });
+        } else if (state === 'menu'){
+          camX = (camX + 0.6) % 700; // fundo desliza devagar no menu
+        }
+        draw();
+      }
+      raf = requestAnimationFrame(loop);
+
+      /* ============ Entradas ============ */
+      function press(e){
+        if (e && e.type === 'keydown' && (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW')){
+          e.preventDefault();
+          if (!e.repeat) jump();
+        }
+      }
+      document.addEventListener('keydown', function(e){
+        if (e.code === 'KeyP'){ togglePause(); return; }
+        press(e);
+      });
+      canvas.addEventListener('pointerdown', function(e){ e.preventDefault(); jump(); });
+
+      document.getElementById('btnStart').addEventListener('click', startRun);
+      btnPlayPause.addEventListener('click', function(){
+        if (state === 'playing' || state === 'paused') togglePause();
+        else startRun();
+      });
+      document.getElementById('btnReset').addEventListener('click', function(){
+        attempts = 1; best = 0; hudBest.textContent = '0%';
+        _elapsedHold = 0;
+        resetRun(false); hudAttempt.textContent = 1;
+        state = 'menu'; showStartOverlay(); setPlayPauseLabel();
+      });
+
+      var btnSound = document.getElementById('btnSound');
+      btnSound.addEventListener('click', function(){
+        soundOn = !soundOn;
+        btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+        btnSound.querySelector('span').textContent = soundOn ? 'Som ligado' : 'Som desligado';
+        btnSound.querySelectorAll('.snd-waves').forEach(function(w){ w.style.display = soundOn ? '' : 'none'; });
+        if (soundOn) beep(660, 0.07, 'sine', 0.05);
+      });
+
+      var spdN = document.getElementById('spdNormal'), spdI = document.getElementById('spdInsano');
+      function setSpeed(insano){
+        speedBase = insano ? 7.1 : 5.2;
+        spdN.setAttribute('aria-pressed', insano ? 'false' : 'true');
+        spdI.setAttribute('aria-pressed', insano ? 'true' : 'false');
+      }
+      spdN.addEventListener('click', function(){ setSpeed(false); });
+      spdI.addEventListener('click', function(){ setSpeed(true); });
+
+      document.addEventListener('visibilitychange', function(){
+        if (document.hidden && state === 'playing') togglePause();
+      });
+
+      hudCommits.textContent = '0 commits';
+      setPlayPauseLabel();
+    })();
+    </script>
+  </body>
+</html>
